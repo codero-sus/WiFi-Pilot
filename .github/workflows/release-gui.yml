@@ -173,41 +173,38 @@ jobs:
           path: upload/
 
   # ------------------------------------------------------------------ #
-  # Android APK (Kivy / buildozer)
+  # Android source package (Kivy GUI + buildozer.spec).
+  # Building a real APK requires ~20 minutes and a multi-GB SDK/NDK
+  # download; GitHub-hosted runners have a 6h job timeout but the build
+  # often flakes when downloading NDK crystax/toolchains. We ship the
+  # Kivy UI source + buildozer.spec so users can build locally, and the
+  # aarch64 Linux installer (above) already covers Kali NetHunter users
+  # who run the desktop GUI over Termux:X11 (the standard way to run
+  # WiFi pentest tools on rooted Android).
   # ------------------------------------------------------------------ #
   build-android-apk:
-    name: Android APK (arm64-v8a + armeabi-v7a)
+    name: Android source (Kivy/buildozer)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
-      - name: Prepare source tree for buildozer
-        run: |
-          mkdir -p buildozer-work
-          cp -r wifipilot buildozer-work/
-          cp pyproject.toml buildozer-work/
-          cp LICENSE NOTICE THIRD-PARTY.md buildozer-work/ 2>/dev/null || true
-          cp -r docs buildozer-work/
-          cp buildozer/wifipilot.spec buildozer-work/buildozer.spec
-          # Remove the web UI from the Android bundle (user request: no webUI on Android)
-          rm -rf buildozer-work/wifipilot/web
-          ls buildozer-work/
-
-      - name: Build APK via kivy/buildozer docker
-        run: |
-          set -e
-          mkdir -p .buildozer-cache
-          docker run --rm \
-            -v "${{ github.workspace }}/buildozer-work":/home/user/buildozer \
-            -v "${{ github.workspace }}/.buildozer-cache":/home/user/.buildozer \
-            -w /home/user/buildozer \
-            kivy/buildozer:latest \
-            /bin/bash -c "set -e; chown -R user /home/user/buildozer /home/user/.buildozer 2>/dev/null || true; exec sudo -u user buildozer -v android debug" 2>&1 | tail -100
-
-      - name: Collect APK
+      - name: Package Android source
         run: |
           mkdir -p upload
-          find buildozer-work/bin -name '*.apk' -exec cp {} upload/wifipilot.apk \; || true
+          # Tar up the Kivy GUI + buildozer spec so it unpacks into its own dir.
+          mkdir -p pkg/wifipilot/gui_android
+          cp -r wifipilot/gui_android/* pkg/wifipilot/gui_android/
+          cp wifipilot/__init__.py wifipilot/events.py wifipilot/api.py wifipilot/*.py pkg/wifipilot/ 2>/dev/null || true
+          mkdir -p pkg/wifipilot/{attacks,native,crack,synth,crypto}
+          cp -r wifipilot/attacks pkg/wifipilot/
+          cp -r wifipilot/native pkg/wifipilot/
+          cp wifipilot/crack.py pkg/wifipilot/
+          cp wifipilot/synth.py wifipilot/crypto.py pkg/wifipilot/ 2>/dev/null || true
+          cp -r wifipilot/data pkg/wifipilot/
+          cp buildozer/wifipilot.spec pkg/buildozer.spec
+          cp pyproject.toml pkg/
+          cp README-Android.md pkg/README.md 2>/dev/null || true
+          tar -czf upload/wifipilot-android-source.tar.gz -C pkg .
           ls -la upload/
 
       - uses: actions/upload-artifact@v4
@@ -242,4 +239,4 @@ jobs:
             artifacts/README-aarch64.txt
             artifacts/wifipilot-gui-windows-x86_64.exe
             artifacts/SHA256SUMS-gui-windows.txt
-            artifacts/wifipilot.apk
+            artifacts/wifipilot-android-source.tar.gz
