@@ -4,6 +4,36 @@ Notable changes to `wifipilot`, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions are the branch's own
 milestones rather than published releases.
 
+## v0.3.2 — native GUI apps (desktop + Android)
+
+No-web-browser graphical front-ends that drive the same engine directly.
+
+* **Linux desktop GUI** (`wifipilot gui`, `wifipilot-gui`): CustomTkinter dark
+  theme with tabs for Dashboard / Networks / Captures & Crack / Advisor / Logs
+  / Tools. Live attacks require root + monitor interface; no web server, no
+  browser, no uvicorn. Packaged as:
+  * `wifipilot-gui-linux-x86_64` — one-file PyInstaller binary (Kali/Debian/Ubuntu)
+  * `wifipilot-gui-x86_64.AppImage` — distro-agnostic AppImage
+* **Windows GUI** (`wifipilot-gui-windows-x86_64.exe`): offline-mode Windows
+  build. Live attacks are disabled (Windows has no nl80211/AF_PACKET monitor
+  mode); pcap analysis, hashcat-mode-22000 export, and offline wordlist
+  cracking work.
+* **Android APK** (`wifipilot.apk`): Kivy Material-style UI for rooted Android
+  and Kali NetHunter. The web UI is intentionally NOT shipped on Android per
+  user request. Live attacks require root + a monitor-mode WiFi adapter over
+  USB-OTG (NetHunter kernel); without that the app defaults to demo mode and
+  supports offline pcap analysis + cracking.
+* **Linux aarch64 installer** (`wifipilot-gui-aarch64-install.sh`): one-shot
+  installer for Kali NetHunter / Raspberry Pi OS / Armbian on 64-bit ARM
+  (cross-compiling a PyInstaller aarch64 binary from x86 CI is unreliable, so
+  the installer pulls the wheel + CustomTkinter via pip on the device).
+* The web UI is preserved unchanged and remains the default for desktop
+  installs; the GUI is launched with `wifipilot gui`.
+* GitHub Actions workflow `.github/workflows/release-gui.yml` builds all four
+  GUI artifacts on every tag push and attaches them to the existing Release.
+* The existing CLI one-file binary and wheel continue to ship via the
+  `release.yml` workflow; `release-gui.yml` only adds the new GUI assets.
+
 ## v0.3.1 — ULTRA round 2 (480 total optimizations)
 
 Three more native engines, attack-fallback wiring so PMKID/WPS/deauth/wash/monitor

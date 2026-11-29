@@ -329,6 +329,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_web.add_argument("--port", type=int, default=0, help="port (default 8787)")
     p_web.add_argument("--open", action="store_true", help="open a browser window")
 
+    sub.add_parser("gui", parents=[common], help="launch the native desktop GUI (no web server)")
+    # --demo already inherited from the common parser
+
     p_crack = sub.add_parser("crack", parents=[common], help="crack a capture you already have")
     p_crack.add_argument("capture", nargs="*", help=".cap / .pcap / .pcapng / .hc22000 file(s)")
     p_crack.add_argument("-b", "--bssid", default="", help="BSSID (optional, inferred from the file)")
@@ -1263,6 +1266,24 @@ def command_web(args, config: Config, console) -> int:
         run_server(config, host=host, port=port, demo=demo, authorized=config.authorized,
                    open_browser=args.open)
     return 0
+
+
+def command_gui(args, config: Config, console) -> int:
+    """Launch the native desktop GUI (no web server, no browser)."""
+    try:
+        from .gui.app import main as gui_main
+    except ImportError as e:
+        console.print(f"[red]GUI dependencies missing: {e}[/red]")
+        console.print("Install with: pip install customtkinter")
+        return 2
+    if getattr(args, "demo", False):
+        config.demo = True
+    console.print("[cyan]launching native desktop GUI…[/cyan]")
+    # argv forwarded to the GUI (e.g. --demo)
+    gui_argv = []
+    if config.demo:
+        gui_argv.append("--demo")
+    return gui_main(gui_argv) or 0
 
 
 def _print_strategies(console, as_json: bool = False) -> None:
@@ -3278,6 +3299,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "scan": command_scan,
         "attack": command_attack,
         "web": command_web,
+        "gui": command_gui,
         "crack": command_crack,
         "analyze": command_analyze,
         "export": command_export,
