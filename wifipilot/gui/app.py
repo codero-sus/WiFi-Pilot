@@ -574,11 +574,11 @@ class PilotGui:
             self._set_status("live scanning requires Linux (use Demo mode to preview)", "warn")
             return
         self._set_status("scanning…", "info")
-        threading.Thread(target=self._scan_worker, daemon=True).start()
+        preset = self.preset_menu.get() if _HAVE_CTK else "blitz"
+        threading.Thread(target=self._scan_worker, args=(preset,), daemon=True).start()
 
-    def _scan_worker(self) -> None:
+    def _scan_worker(self, preset: str) -> None:
         try:
-            preset = self.preset_menu.get() if _HAVE_CTK else "blitz"
             wp.configure(preset=preset)
             wp.scan(target="all", duration=15.0, demo=self.demo_mode)
             self._after(0, self._set_status, "scan complete", "success")
@@ -592,11 +592,11 @@ class PilotGui:
         self._set_status("starting campaign…", "info")
         self.start_btn.configure(state="disabled")
         self.stop_btn.configure(state="normal")
-        threading.Thread(target=self._start_worker, daemon=True).start()
+        preset = self.preset_menu.get() if _HAVE_CTK else "blitz"
+        threading.Thread(target=self._start_worker, args=(preset,), daemon=True).start()
 
-    def _start_worker(self) -> None:
+    def _start_worker(self, preset: str) -> None:
         try:
-            preset = self.preset_menu.get() if _HAVE_CTK else "blitz"
             wp.configure(preset=preset)
             self.run = wp.attack(target="all", preset=preset, demo=self.demo_mode, background=True)
             # Wait briefly for the engine to be registered on the API context,
