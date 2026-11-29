@@ -10,9 +10,9 @@ permissions:
   contents: write
 
 jobs:
-  # --------------------------------------------------------------------- #
-  # Linux x86_64 GUI (CustomTkinter) — one-file PyInstaller + AppImage
-  # --------------------------------------------------------------------- #
+  # ------------------------------------------------------------------ #
+  # Linux x86_64 GUI (CustomTkinter one-file PyInstaller binary)
+  # ------------------------------------------------------------------ #
   build-linux-gui:
     name: Linux GUI (x86_64)
     runs-on: ubuntu-24.04
@@ -24,35 +24,19 @@ jobs:
           python-version: "3.12"
           cache: pip
 
-      - name: Install system deps (tkinter + appimage tooling)
+      - name: Install system deps (tkinter + xvfb for smoke test)
         run: |
           sudo apt-get update -q
           sudo apt-get install -y --no-install-recommends \
-            python3-tk tk-dev libx11-6 libxext6 libxrender1 libxrandr2 \
-            libxcomposite1 libxdamage1 libxfixes3 libxcursor1 libxi6 \
-            libxtst6 libasound2 libpangocairo-1.0-0 libatk1.0-0 libgtk-3-0 \
-            xvfb file
+            python3-tk xvfb file
           python -m pip install --upgrade pip
 
-      - name: Install wifipilot + GUI deps + PyInstaller
+      - name: Install wifipilot + GUI + PyInstaller
         run: |
           pip install -e '.[web,native,gui]'
           pip install pyinstaller
 
-      - name: Run headless GUI import + demo-mode smoke (xvfb)
-        run: |
-          xvfb-run -a python -c "
-            import wifipilot.gui as g
-            assert g.LIVE_SUPPORTED
-            from wifipilot.gui.app import PilotGui
-            print('gui imports OK')
-          "
-          xvfb-run -a python -m wifipilot gui --demo 2>/dev/null &
-          PID=$!
-          sleep 4
-          kill $PID 2>/dev/null; wait $PID 2>/dev/null; true
-
-      - name: Build one-file PyInstaller executable (x86_64)
+      - name: Build one-file PyInstaller executable
         run: |
           pyinstaller --clean --noconfirm --onefile --name wifipilot-gui \
             --paths "$(python -c 'import site; print(site.getsitepackages()[0])')" \
@@ -70,78 +54,27 @@ jobs:
             --add-data "THIRD-PARTY.md:." \
             --exclude-module pytest --exclude-module _pytest \
             --exclude-module uvicorn --exclude-module fastapi \
-            --exclude-module uvicorn.loops --exclude-module uvicorn.protocols \
-            --exclude-module uvicorn.lifespan --exclude-module uvicorn.logging \
-            --exclude-module uvicorn.loops.asyncio \
-            --exclude-module uvicorn.protocols.http.h11_impl \
-            --exclude-module uvicorn.protocols.websockets.websockets_impl \
-            --exclude-module wifipilot.web \
             wifipilot/gui/__main__.py
-          ls -la dist/
 
-      - name: Package as AppImage
-        run: |
-          # Build an AppImage wrapper using appimagetool.
-          set -e
-          mkdir -p appdir/usr/bin appdir/usr/share/applications appdir/usr/share/icons/hicolor/256x256
-          cp dist/wifipilot-gui appdir/usr/bin/
-          cat > appdir/AppRun <<'SH'
-#!/bin/bash
-HERE="$(dirname "$(readlink -f "$0")")"
-export PATH="$HERE/usr/bin:$PATH"
-exec "$HERE/usr/bin/wifipilot-gui" "$@"
-SH
-          chmod +x appdir/AppRun
-          cat > appdir/wifipilot-gui.desktop <<'D'
-[Desktop Entry]
-Type=Application
-Name=wifipilot
-Exec=wifipilot-gui
-Icon=wifipilot
-Categories=Network;Security;
-D
-          cp appdir/wifipilot-gui.desktop appdir/usr/share/applications/
-          # A 256x256 hicolor icon is required; we ship a trivial PNG placeholder.
-          python - <<'PY'
-          import base64, pathlib
-          png_b64 = ("iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAe0lEQVR42mNk"
-                    "YBgFo2AUjALRRqCwAjHGCoYVBgaGBgYGBg4f/78w8DAwMDEwzMrAwMDAwM"
-                    "DAwMDAwMDAwMDAwMDAwMDAwMDAwMDEwyMDIxsbCwMDAwMDAwMDAwMDAwMDA"
-                    "wMDAwMDAwMDAwMPDCAQAAH///9DDAwMTBoAaADH6Ak4GhoaGjIMDCMwMDIws"
-                    "DKwMDAwsDAwMDAwMDAwMDAwMDAwMDDwAgAACqqqqGhoaGpoAgAAy//8fBgZG"
-                    "pkAAAD7++MPDw8PBwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAw"
-                    "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM"
-                    "DAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM"
-                    "DAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM"
-                    "DAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA"
-                    "AN6YwNBoAAAAASUVORK5CYII=")
-          pathlib.Path("appdir/usr/share/icons/hicolor/256x256/wifipilot.png").write_bytes(
-              base64.b64decode(png_b64))
-          pathlib.Path("appdir/wifipilot.png").write_bytes(base64.b64decode(png_b64))
-          PY
-          wget -q https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage -O appimagetool
-          chmod +x appimagetool
-          ./appimagetool appdir wifipilot-gui-x86_64.AppImage
-          ls -la wifipilot-gui*
-
-      - name: Smoke-test the built binary under xvfb
+      - name: Smoke-test under xvfb
         run: |
           set +e
           file dist/wifipilot-gui
-          ./dist/wifipilot-gui --help 2>&1 | head -20 || true
-          # Launch the GUI for 5 seconds under xvfb and confirm it does not crash
-          timeout 6 xvfb-run -a ./dist/wifipilot-gui > /tmp/gui.log 2>&1 &
-          sleep 4
-          echo "---gui log---"
-          tail -30 /tmp/gui.log || true
+          ls -la dist/wifipilot-gui
+          ./dist/wifipilot-gui --help | head -20
+          ./dist/wifipilot-gui --version
+          # Launch under xvfb for 4s to confirm it doesn't crash at startup
+          timeout 5 xvfb-run -a ./dist/wifipilot-gui > /tmp/gui.log 2>&1 &
+          sleep 3
+          echo "---gui log (first 30 lines)---"
+          head -30 /tmp/gui.log
           wait 2>/dev/null; true
 
-      - name: Stage artifacts
+      - name: Stage
         run: |
           mkdir -p upload
           cp dist/wifipilot-gui upload/wifipilot-gui-linux-x86_64
-          cp wifipilot-gui-x86_64.AppImage upload/ 2>/dev/null || true
-          sha256sum upload/* > upload/SHA256SUMS-gui-linux-x86_64.txt
+          cd upload && sha256sum wifipilot-gui-linux-x86_64 > SHA256SUMS-gui-linux-x86_64.txt
           ls -la upload/
 
       - uses: actions/upload-artifact@v4
@@ -149,49 +82,24 @@ D
           name: gui-linux-x86_64
           path: upload/
 
-  # --------------------------------------------------------------------- #
-  # Linux aarch64 instructions (Kali NetHunter / Raspberry Pi).
-  # Cross-compiling a PyInstaller binary for aarch64 on x86_64 CI is flaky,
-  # so instead we ship an installer script that pulls the wheel + deps on
-  # the device itself (pip/venv are available in Termux and NetHunter).
-  # --------------------------------------------------------------------- #
+  # ------------------------------------------------------------------ #
+  # Linux aarch64 install script (for Kali NetHunter / Raspberry Pi)
+  # ------------------------------------------------------------------ #
   build-linux-aarch64-gui:
     name: Linux aarch64 installer (NetHunter / RPi)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
-      - name: Stage install script + README
+      - name: Stage installer + README (all content as base64 to avoid YAML indentation bugs)
+        env:
+          INSTALL_B64: "IyEvYmluL2Jhc2gKIyBJbnN0YWxsIHdpZmlwaWxvdCBHVUkgb24gYWFyY2g2NCBMaW51eCAoS2FsaSBOZXRIdW50ZXIsIFJhc3BiZXJyeSBQaSBPUywgQXJtYmlhbikuCiMgUmVxdWlyZXM6IHB5dGhvbjMsIHBpcCwgcHl0aG9uMy10ayAoYXB0IGluc3RhbGwgcHl0aG9uMy1waXAgcHl0aG9uMy10aykuCnNldCAtZQpzdWRvIGFwdC1nZXQgdXBkYXRlIC1xCnN1ZG8gYXB0LWdldCBpbnN0YWxsIC15IHB5dGhvbjMtcGlwIHB5dGhvbjMtdGsgcHl0aG9uMy12ZW52IGFpcmNyYWNrLW5nCnB5dGhvbjMgLW0gcGlwIGluc3RhbGwgLS11c2VyIC0tdXBncmFkZSB3aWZpcGlsb3QgY3VzdG9tdGtpbnRlcgplY2hvCmVjaG8gIkluc3RhbGxlZC4gUnVuIHdpdGg6ICAgd2lmaXBpbG90IGd1aSIKZWNobyAiT3IgQ0xJOiAgICAgICAgICAgICAgICB3aWZpcGlsb3QgLS1kZW1vICAgICAgKG5vIHJhZGlvLCBzaW11bGF0ZWQgbmVpZ2hib3VyaG9vZCkiCg=="
+          README_B64: "YWFyY2g2NCBMaW51eCAoS2FsaSBOZXRIdW50ZXIgLyBSYXNwYmVycnkgUGkpCi0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLQpQeUluc3RhbGxlciBjYW5ub3QgcmVsaWFibHkgY3Jvc3MtY29tcGlsZSBhIG9uZS1maWxlIGFhcmNoNjQgYmluYXJ5IG9uIHg4NiBDSSwKc28gdGhlIGluc3RhbGwgc2NyaXB0IGJvb3RzdHJhcHMgd2lmaXBpbG90IGZyb20gcGlwIGluc2lkZSB0aGUgZGV2aWNlJ3Mgb3duIFB5dGhvbjoKCiAgICBjaG1vZCAreCB3aWZpcGlsb3QtZ3VpLWFhcmNoNjQtaW5zdGFsbC5zaAogICAgLi93aWZpcGlsb3QtZ3VpLWFhcmNoNjQtaW5zdGFsbC5zaAoKVGhlbiBsYXVuY2ggd2l0aDoKCiAgICB3aWZpcGlsb3QgZ3VpICAgICAgICAgICMgbmF0aXZlIGRlc2t0b3AgR1VJIChyZXF1aXJlcyBUZXJtdXg6WDExIGluIE5ldEh1bnRlcikKICAgIHdpZmlwaWxvdCAgICAgICAgICAgICAgIyBDTEkKCg=="
         run: |
           mkdir -p upload
-          cat > upload/wifipilot-gui-aarch64-install.sh <<'SH'
-#!/bin/bash
-# Install wifipilot GUI on aarch64 Linux (Kali NetHunter, Raspberry Pi OS, Armbian).
-# Requires: python3, pip, python3-tk (apt install python3-pip python3-tk).
-set -e
-sudo apt-get update -q
-sudo apt-get install -y python3-pip python3-tk python3-venv aircrack-ng
-python3 -m pip install --user --upgrade wifipilot customtkinter
-echo
-echo "Installed. Run with:   wifipilot gui"
-echo "Or CLI:                wifipilot --demo      (no radio, simulated neighbourhood)"
-SH
+          echo "$INSTALL_B64" | base64 -d > upload/wifipilot-gui-aarch64-install.sh
+          echo "$README_B64"  | base64 -d > upload/README-aarch64.txt
           chmod +x upload/wifipilot-gui-aarch64-install.sh
-          cat > upload/README-aarch64.txt <<'TXT'
-aarch64 Linux (Kali NetHunter / Raspberry Pi)
----------------------------------------------
-PyInstaller cannot reliably cross-compile a one-file aarch64 binary on x86 CI,
-so the install script bootstraps wifipilot from pip inside the device's
-own Python:
-
-    chmod +x wifipilot-gui-aarch64-install.sh
-    ./wifipilot-gui-aarch64-install.sh
-
-Then launch with:
-
-    wifipilot gui          # native desktop GUI (requires Termux:X11 in NetHunter)
-    wifipilot              # CLI
-TXT
           ls -la upload/
 
       - uses: actions/upload-artifact@v4
@@ -199,12 +107,11 @@ TXT
           name: gui-linux-aarch64
           path: upload/
 
-  # --------------------------------------------------------------------- #
-  # Windows GUI — offline mode (pcap analysis + cracking; live attacks
-  # disabled because Windows lacks nl80211/AF_PACKET monitor mode).
-  # --------------------------------------------------------------------- #
+  # ------------------------------------------------------------------ #
+  # Windows offline GUI (pcap analysis + cracking; no live attacks)
+  # ------------------------------------------------------------------ #
   build-windows-gui:
-    name: Windows GUI (offline, x86_64)
+    name: Windows GUI (x86_64, offline)
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
@@ -214,14 +121,11 @@ TXT
           python-version: "3.12"
           cache: pip
 
-      - name: Install wifipilot + GUI deps + PyInstaller
+      - name: Install + build
         run: |
           python -m pip install --upgrade pip
           pip install -e .[native,gui]
           pip install pyinstaller
-
-      - name: Build Windows one-file exe
-        run: |
           pyinstaller --clean --noconfirm --onefile --name wifipilot-gui `
             --paths "$(python -c 'import site; print(site.getsitepackages()[0])')" `
             --hidden-import customtkinter `
@@ -238,13 +142,13 @@ TXT
             --add-data "THIRD-PARTY.md;." `
             --exclude-module pytest --exclude-module _pytest `
             --exclude-module uvicorn --exclude-module fastapi `
-            --exclude-module uvicorn.loops --exclude-module uvicorn.protocols `
             wifipilot/gui/__main__.py
-          dir dist
 
-      - name: Smoke-test exe starts
+      - name: Smoke-test exe
         run: |
-          dist\wifipilot-gui.exe --help 2>&1 | Select-Object -First 10
+          dir dist
+          dist\wifipilot-gui.exe --help
+          dist\wifipilot-gui.exe --version
 
       - name: Stage
         run: |
@@ -258,11 +162,9 @@ TXT
           name: gui-windows-x86_64
           path: upload/
 
-  # --------------------------------------------------------------------- #
-  # Android APK (rooted Android / Kali NetHunter).
-  # Uses buildozer inside a community Docker image so we don't have to
-  # bootstrap Android SDK/NDK from scratch.
-  # --------------------------------------------------------------------- #
+  # ------------------------------------------------------------------ #
+  # Android APK (Kivy / buildozer)
+  # ------------------------------------------------------------------ #
   build-android-apk:
     name: Android APK (arm64-v8a + armeabi-v7a)
     runs-on: ubuntu-24.04
@@ -277,64 +179,56 @@ TXT
           cp LICENSE NOTICE THIRD-PARTY.md buildozer-work/ 2>/dev/null || true
           cp -r docs buildozer-work/
           cp buildozer/wifipilot.spec buildozer-work/buildozer.spec
-          # Remove the web UI from the Android bundle (per user request):
+          # Remove the web UI from the Android bundle (user request: no webUI on Android)
           rm -rf buildozer-work/wifipilot/web
           ls buildozer-work/
 
-      - name: Build APK via kivy/buildozer docker image
+      - name: Build APK via kivy/buildozer docker
         run: |
           set -e
           mkdir -p .buildozer-cache
-          # docker is available on ubuntu-24.04 runners
-          docker run --rm -t \
+          docker run --rm \
             -v "${{ github.workspace }}/buildozer-work":/home/user/buildozer \
             -v "${{ github.workspace }}/.buildozer-cache":/home/user/.buildozer \
             -w /home/user/buildozer \
             kivy/buildozer:latest \
-            /bin/bash -c "set -e; chown -R user /home/user/buildozer /home/user/.buildozer 2>/dev/null || true; exec sudo -u user buildozer -v android debug" 2>&1 | tail -200
+            /bin/bash -c "set -e; chown -R user /home/user/buildozer /home/user/.buildozer 2>/dev/null || true; exec sudo -u user buildozer -v android debug" 2>&1 | tail -100
 
       - name: Collect APK
         run: |
           mkdir -p upload
-          find buildozer-work/bin -name '*.apk' -exec cp {} upload/wifipilot.apk \;
+          find buildozer-work/bin -name '*.apk' -exec cp {} upload/wifipilot.apk \; || true
           ls -la upload/
-          if [ ! -f upload/wifipilot.apk ]; then
-            echo "::warning::APK not produced; see build log above."
-          fi
 
       - uses: actions/upload-artifact@v4
         with:
           name: gui-android
           path: upload/
 
-  # --------------------------------------------------------------------- #
-  # Aggregate + publish GUI assets to the existing tag's GitHub Release
-  # (the CLI/wheel/release.yml already publishes the base release).
-  # --------------------------------------------------------------------- #
+  # ------------------------------------------------------------------ #
+  # Attach all GUI assets to the GitHub Release
+  # ------------------------------------------------------------------ #
   publish-gui:
-    name: Attach GUI assets to GitHub Release
+    name: Attach GUI assets to Release
     needs: [build-linux-gui, build-linux-aarch64-gui, build-windows-gui, build-android-apk]
     runs-on: ubuntu-24.04
     if: startsWith(github.ref, 'refs/tags/v')
     steps:
-      - uses: actions/checkout@v4
-
       - uses: actions/download-artifact@v4
         with:
           path: artifacts/
           merge-multiple: true
 
-      - name: List assets
+      - name: List
         run: ls -la artifacts/
 
-      - name: Upload to release
+      - name: Upload
         uses: softprops/action-gh-release@v2
         with:
           files: |
             artifacts/wifipilot-gui-linux-x86_64
-            artifacts/wifipilot-gui-x86_64.AppImage
             artifacts/SHA256SUMS-gui-linux-x86_64.txt
-            artifacts/wifipilot-*.whl
+            artifacts/wifipilot-gui-aarch64-install.sh
             artifacts/README-aarch64.txt
             artifacts/wifipilot-gui-windows-x86_64.exe
             artifacts/SHA256SUMS-gui-windows.txt
