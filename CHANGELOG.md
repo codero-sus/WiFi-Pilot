@@ -4,6 +4,22 @@ Notable changes to `wifipilot`, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions are the branch's own
 milestones rather than published releases.
 
+## v0.3.3 — CI fix + agent skill file
+
+* `tests/test_platform.py::test_no_macos_specific_code_paths_remain` updated
+  to allow platform-detection constants (`IS_MAC`, `IS_WINDOWS`, `"darwin"`
+  string checks) in `wifipilot/gui/` and `wifipilot/gui_android/`, which
+  legitimately gate live attacks on non-Linux platforms. The test still
+  forbids macOS-only code paths (`brew install`, `macOS` target strings)
+  anywhere and forbids win32-specific code outside the GUI layer. This
+  unblocks the v0.3.2 Py 3.9 CI job that was failing on the platform guard.
+* `AGENTS.md` (also symlinked as `.cursorrules` / `.clinerules`) teaches
+  coding agents (Cursor, Windsurf, Cline, Aider, Codex, Claude Code) the
+  repo layout, release process, platform constraints, and public API so
+  they can modify wifipilot without breaking the authorisation gate,
+  Python 3.9 compatibility, or the PyInstaller lazy-tkinter import.
+* No engine or attack behaviour changes; blitz bench seed42 stays at 35.5 s.
+
 ## v0.3.2 — native GUI apps (desktop + Android)
 
 No-web-browser graphical front-ends that drive the same engine directly.

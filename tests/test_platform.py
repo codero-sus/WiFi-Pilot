@@ -143,11 +143,29 @@ def test_tools_command_reports_platform(capsys):
 
 
 def test_no_macos_specific_code_paths_remain():
-    """Guard against reintroducing a macOS branch in the Linux-only tool."""
+    """Guard against reintroducing macOS-specific branches in the Linux-first tool.
+
+    Platform *detection* constants (``sys.platform == ...`` guards, ``IS_MAC``,
+    ``IS_WINDOWS``, ``IS_LINUX``, ``"darwin"``) in the GUI layer are allowed —
+    they are how the desktop + mobile UIs disable live attacks on platforms
+    that cannot do nl80211/AF_PACKET (Windows GUI runs in offline mode; the
+    Android APK degrades to demo mode). What we still forbid is macOS-only
+    *code paths* (``brew install`` instructions, ``macOS`` as a supported
+    target in docs inside the engine).
+    """
     offenders = []
+    allowed = ("wifipilot/gui/", "wifipilot/gui_android/")
     for path in list(REPO.glob("wifipilot/**/*.py")) + list(REPO.glob("scripts/*")):
+        rel = str(path.relative_to(REPO))
         text = path.read_text(encoding="utf-8", errors="replace")
-        for needle in ("brew install", "darwin", "sys.platform == \"win32\"", "macOS"):
+        in_gui = rel.startswith(allowed)
+        for needle in ("brew install", "macOS"):
             if needle in text:
-                offenders.append(f"{path.relative_to(REPO)}: {needle}")
+                offenders.append(f"{rel}: {needle}")
+        # "darwin" and "win32" string matches are allowed in the GUI layer
+        # (platform feature flags); still forbidden in the engine/attacks.
+        if not in_gui:
+            for needle in ("darwin", "sys.platform == \"win32\""):
+                if needle in text:
+                    offenders.append(f"{rel}: {needle}")
     assert not offenders, f"non-Linux references: {offenders}"
