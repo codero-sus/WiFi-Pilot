@@ -6,7 +6,7 @@ source.dir = .
 # This spec lives in buildozer/ but sources are one level up; we set source.dir
 # to . and copy in the build script to keep paths predictable.
 source.include_exts = py,png,jpg,kv,atlas,json,txt,md,html,css,js,cfg,ini
-version = 0.3.3
+version = 0.4.0
 
 requirements = python3, kivy==2.3.0, certifi, charset_normalizer, idna, requests, urllib3, rich, cryptography
 # wifipilot itself is added as a source directory (see the build script).

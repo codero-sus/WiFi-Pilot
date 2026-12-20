@@ -31,38 +31,47 @@ jobs:
             python3-tk xvfb file
           python -m pip install --upgrade pip
 
-      - name: Install wifipilot + GUI + PyInstaller
+      - name: Install wifipilot + GUI + Nuitka
         run: |
           pip install -e '.[web,native,gui]'
-          pip install pyinstaller
+          pip install "nuitka>=2.3" ordered-set zstandard
 
-      - name: Build one-file PyInstaller executable
+      - name: Build one-file GUI executable with Nuitka
         run: |
-          pyinstaller --clean --noconfirm --onefile --name wifipilot-gui \
-            --paths "$(python -c 'import site; print(site.getsitepackages()[0])')" \
-            --hidden-import customtkinter \
-            --hidden-import _tkinter \
-            --hidden-import tkinter \
-            --hidden-import tkinter.ttk \
-            --collect-all customtkinter \
-            --collect-all darkdetect \
-            --collect-all wifipilot \
-            --add-data "wifipilot/data:wifipilot/data" \
-            --add-data "docs:docs" \
-            --add-data "LICENSE:." \
-            --add-data "NOTICE:." \
-            --add-data "THIRD-PARTY.md:." \
-            --exclude-module pytest --exclude-module _pytest \
-            --exclude-module uvicorn --exclude-module fastapi \
+          python -m nuitka \
+            --onefile --standalone \
+            --assume-yes-for-downloads \
+            --python-flag=-O \
+            --output-filename=wifipilot-gui \
+            --output-dir=dist \
+            --company-name=codero-sus \
+            --product-name=wifipilot-gui \
+            --file-version=$(python -c 'import wifipilot; print(wifipilot.__version__)') \
+            --include-package=wifipilot \
+            --include-package-data=wifipilot \
+            --include-package=customtkinter \
+            --include-package=darkdetect \
+            --include-data-dir=wifipilot/data=wifipilot/data \
+            --include-data-dir=docs=docs \
+            --include-data-files=LICENSE=LICENSE \
+            --include-data-files=NOTICE=NOTICE \
+            --include-data-files=THIRD-PARTY.md=THIRD-PARTY.md \
+            --enable-plugin=tk-inter \
+            --nofollow-import-to=pytest \
+            --nofollow-import-to=_pytest \
+            --nofollow-import-to=uvicorn \
+            --nofollow-import-to=fastapi \
+            --nofollow-import-to=wifipilot.web \
             wifipilot/gui/__main__.py
 
       - name: Smoke-test under xvfb
         run: |
           set +e
           ls -la dist/
-          BIN=$(ls dist/wifipilot-gui* 2>/dev/null | head -1)
+          BIN=$(ls dist/wifipilot-gui 2>/dev/null | head -1)
           echo "binary: $BIN"
           file "$BIN" || true
+          chmod +x "$BIN"
           "$BIN" --help 2>&1 | head -20 || true
           "$BIN" --version 2>&1 || true
           # Launch under xvfb for 4s to confirm it doesn't crash at startup
@@ -75,7 +84,7 @@ jobs:
       - name: Stage
         run: |
           mkdir -p upload
-          BIN=$(ls dist/wifipilot-gui* 2>/dev/null | grep -v '\.app' | head -1)
+          BIN=dist/wifipilot-gui
           echo "staging $BIN"
           cp "$BIN" upload/wifipilot-gui-linux-x86_64
           (cd upload && sha256sum wifipilot-gui-linux-x86_64 > SHA256SUMS-gui-linux-x86_64.txt)
@@ -112,10 +121,11 @@ jobs:
           path: upload/
 
   # ------------------------------------------------------------------ #
-  # Windows offline GUI (pcap analysis + cracking; no live attacks)
+  # Windows GUI (x86_64) — compiled with Nuitka + MSVC. Includes the
+  # windows/ attack layer so live attacks work when Npcap is installed.
   # ------------------------------------------------------------------ #
   build-windows-gui:
-    name: Windows GUI (x86_64, offline)
+    name: Windows GUI (x86_64)
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
@@ -125,37 +135,48 @@ jobs:
           python-version: "3.12"
           cache: pip
 
-      - name: Install + build
+      - name: Install deps + Nuitka
         run: |
           python -m pip install --upgrade pip
           pip install -e .[native,gui]
-          pip install pyinstaller
-          pyinstaller --clean --noconfirm --onefile --name wifipilot-gui `
-            --paths "$(python -c 'import site; print(site.getsitepackages()[0])')" `
-            --hidden-import customtkinter `
-            --hidden-import _tkinter `
-            --hidden-import tkinter `
-            --hidden-import tkinter.ttk `
-            --collect-all customtkinter `
-            --collect-all darkdetect `
-            --collect-all wifipilot `
-            --add-data "wifipilot/data;wifipilot/data" `
-            --add-data "docs;docs" `
-            --add-data "LICENSE;." `
-            --add-data "NOTICE;." `
-            --add-data "THIRD-PARTY.md;." `
-            --exclude-module pytest --exclude-module _pytest `
-            --exclude-module uvicorn --exclude-module fastapi `
+          pip install "nuitka>=2.3" ordered-set zstandard
+
+      - name: Build one-file GUI exe with Nuitka (MSVC)
+        run: |
+          python -m nuitka `
+            --onefile --standalone `
+            --assume-yes-for-downloads `
+            --python-flag=-O `
+            --windows-console-mode=disable `
+            --output-filename=wifipilot-gui.exe `
+            --output-dir=dist `
+            --company-name=codero-sus `
+            --product-name=wifipilot-gui `
+            --file-version=$(python -c 'import wifipilot; print(wifipilot.__version__)') `
+            --include-package=wifipilot `
+            --include-package-data=wifipilot `
+            --include-package=windows `
+            --include-package=customtkinter `
+            --include-package=darkdetect `
+            --include-data-dir=wifipilot/data=wifipilot/data `
+            --include-data-dir=docs=docs `
+            --include-data-files=LICENSE=LICENSE `
+            --include-data-files=NOTICE=NOTICE `
+            --include-data-files=THIRD-PARTY.md=THIRD-PARTY.md `
+            --enable-plugin=tk-inter `
+            --nofollow-import-to=pytest `
+            --nofollow-import-to=_pytest `
+            --nofollow-import-to=uvicorn `
+            --nofollow-import-to=fastapi `
+            --nofollow-import-to=wifipilot.web `
             wifipilot/gui/__main__.py
 
       - name: Smoke-test exe
         run: |
           dir dist
-          # Tkinter GUI apps need a display; --help/--version should print and
-          # exit without opening a window, but don't fail the build if Windows
-          # blocks it on a headless runner.
-          $exe = Get-ChildItem dist\wifipilot-gui*.exe | Select-Object -First 1
+          $exe = "dist\wifipilot-gui.exe"
           Write-Host "binary: $exe"
+          # --help / --version should print and exit without opening a window.
           & $exe --help | Select-Object -First 20
           & $exe --version
           exit 0

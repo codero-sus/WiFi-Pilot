@@ -8,9 +8,12 @@
 it finds the targets, decides which attack is worth the time, runs it, cracks what it
 captures, and explains every decision in plain language.
 
-**Linux only.** Every attack path drives nl80211 monitor mode, `rfkill`, `/sys/class/net`
-and the aircrack-ng suite; there is no supported macOS or Windows build, and
-`wifipilot` refuses to run on anything but Linux.
+**Linux first, Windows GUI supported.** Linux attacks drive nl80211 monitor mode,
+`rfkill`, `/sys/class/net` and the aircrack-ng suite. The native Windows GUI
+(`wifipilot-gui-windows-x86_64.exe`) runs all live WiFi attacks (scan, deauth,
+handshake, PMKID) using wlanapi + Npcap — install
+[Npcap](https://npcap.com/) in "WinPcap API-compatible mode" and pick your
+adapter in the first-run dialog. There is no supported macOS build.
 
 **AI-piloted, never AI-dependent.** The pilot is the advisor: it proposes the plan, and
 wifipilot validates and executes it — the model never touches the radio. No model is required

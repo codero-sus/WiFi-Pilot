@@ -10,6 +10,7 @@ missing.
 from __future__ import annotations
 
 import re
+import sys
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -247,19 +248,28 @@ class ToolRegistry:
             if self._caps is not None:
                 return dict(self._caps)
         _root = is_root()
+        _win = sys.platform.startswith("win")
+        _windows_native = False
+        if _win:  # pragma: no cover - Windows-only path
+            try:
+                from windows.lib import npcap as _wn
+                _windows_native = _wn.is_available()
+            except Exception:
+                _windows_native = False
         caps = {
             "aircrack": self.has("aircrack-ng"),
             "airodump": self.has("airodump-ng"),
-            # native deauth engine uses AF_PACKET raw sockets; aireplay-ng is optional
-            "deauth": self.has("aireplay-ng") or _root,
-            # netlink set_channel + AF_PACKET scan removes the hard dep on iw/airmon
-            "monitor": self.has("airmon-ng") or self.has("iw") or _root,
-            # native WPS engine (wpscrack) works over raw sockets; reaver/bully optional
-            "wps": self.has("reaver") or self.has("bully") or _root,
-            # native ProbeSweep replaces wash for discovery
-            "wash": self.has("wash") or self.has("reaver") or _root,
-            # native PmkidGrabber works with just a monitor interface
-            "pmkid": self.has("hcxdumptool") or self.has("airodump-ng") or _root,
+            # native deauth engine uses AF_PACKET raw sockets (Linux) or Npcap
+            # injection (Windows); aireplay-ng is optional on both.
+            "deauth": self.has("aireplay-ng") or _root or (_win and _windows_native),
+            # monitor mode: Linux netlink, or Npcap rfmon on Windows
+            "monitor": (self.has("airmon-ng") or self.has("iw") or _root
+                        or (_win and _windows_native)),
+            # WPS engine works over raw sockets (Linux) or Npcap (Windows)
+            "wps": self.has("reaver") or self.has("bully") or _root or _win,
+            "wash": self.has("wash") or self.has("reaver") or _root or _win,
+            "pmkid": (self.has("hcxdumptool") or self.has("airodump-ng") or _root
+                      or (_win and _windows_native)),
             "hcxtools": self.has("hcxpcapngtool"),
             "hashcat": self.has("hashcat"),
             "john": self.has("john"),
@@ -269,6 +279,7 @@ class ToolRegistry:
             "hostapd": self.has("hostapd") or self.has("hostapd-mana"),
             "twin": self.has("hostapd") or self.has("hostapd-mana"),
             "root": is_root(),
+            "windows_native": _windows_native,
         }
         with self._lock:
             self._caps = caps

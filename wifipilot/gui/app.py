@@ -11,9 +11,11 @@ Entry points:
 * ``wifipilot-gui`` (installed console_script; see pyproject.toml)
 * ``wifipilot --gui`` (CLI flag, wired in cli.py)
 
-Live radio attacks (nl80211 / AF_PACKET / monitor mode) are Linux-only; on
-Windows the GUI starts in offline mode (pcap analysis + offline cracking +
-wordlist tools) and clearly labels every live button as unavailable.
+On Linux, live radio attacks use nl80211 / AF_PACKET / monitor mode (root).
+On Windows, live attacks (scan/deauth/handshake/PMKID) use wlanapi + Npcap via
+the :mod:`windows` package; if Npcap is not installed the GUI falls back to
+offline mode (pcap analysis + offline cracking + wordlist tools) and clearly
+labels live buttons as unavailable.
 """
 from __future__ import annotations
 
@@ -80,7 +82,17 @@ from ..events import EK
 IS_LINUX = sys.platform.startswith("linux")
 IS_WINDOWS = sys.platform.startswith("win")
 IS_MAC = sys.platform == "darwin"
-LIVE_SUPPORTED = IS_LINUX  # monitor mode + nl80211 + AF_PACKET
+
+# LIVE_SUPPORTED is resolved at runtime in PilotGui.__init__ after wp is
+# imported (we need wifipilot.deps.capabilities() to decide on Windows).
+LIVE_SUPPORTED = IS_LINUX  # conservative default; updated below if Windows native
+WIN_SELECTED_ADAPTER = None  # set by adapter picker on Windows
+
+
+def _platform_label() -> str:
+    if LIVE_SUPPORTED:
+        return "Windows (live attacks — Npcap)" if IS_WINDOWS else "Linux (live attacks)"
+    return "Windows (offline mode)" if IS_WINDOWS else "Linux (root required)"
 
 
 def _ctk_set(mode: str = "dark", theme: str = "blue") -> None:
@@ -212,6 +224,23 @@ class PilotGui:
         self.bridge = EventBridge()
         self._polling = False
 
+        # Resolve LIVE_SUPPORTED now that wp has been imported (module level).
+        global LIVE_SUPPORTED, WIN_SELECTED_ADAPTER
+        if IS_WINDOWS:
+            try:
+                caps = wp.deps.registry.capabilities()
+                if caps.get("windows_native"):
+                    # Pop the adapter picker. If the user cancels, fall back to offline.
+                    from windows.gui.adapter_dialog import pick_adapter
+                    # Build a minimal main window first so Toplevel has a parent;
+                    # we call _build() afterwards to populate it. We hide root until built.
+                    self.root.withdraw()
+                    WIN_SELECTED_ADAPTER = pick_adapter(parent=None, ctk=ctk if _HAVE_CTK else None)
+                    self.root.deiconify()
+                    LIVE_SUPPORTED = WIN_SELECTED_ADAPTER is not None
+            except Exception:
+                LIVE_SUPPORTED = False
+
         self._build()
         self._boot()
 
@@ -283,9 +312,7 @@ class PilotGui:
 
         # Status bar
         if _HAVE_CTK:
-            self.footer = ctk.CTkLabel(self.root, text=f"v{wp.__version__} · "
-                                       f"{'Linux (live attacks enabled)' if LIVE_SUPPORTED else 'Windows (offline mode)'}"
-                                       f" · AI optional",
+            self.footer = ctk.CTkLabel(self.root, text=f"v{wp.__version__} · {_platform_label()} · AI optional",
                                        text_color="#6e7681", anchor="w")
         else:  # pragma: no cover
             self.footer = tk.Label(self.root, text="ready", anchor="w", bg="#111", fg="#888")
@@ -424,13 +451,18 @@ class PilotGui:
                 ctk.CTkLabel(f, text=desc, text_color="#9aa0a6").pack(side="left", padx=6)
                 ctk.CTkButton(f, text="Run", width=80, command=cmd).pack(side="right", padx=8)
             if not LIVE_SUPPORTED:
-                warn = ctk.CTkLabel(
-                    parent,
-                    text=("NOTE: Live attacks are Linux-only (monitor mode + nl80211 + AF_PACKET). "
-                          "On Windows this GUI runs in offline mode — pcap analysis and offline "
-                          "cracking work; active scanning/deauth/PMKID/WPS attacks do not."),
-                    text_color="#f0b429", wraplength=900, justify="left",
+                msg = (
+                    "NOTE: On Linux, live attacks (scan/deauth/handshake/PMKID/WPS) require root "
+                    "and a monitor-mode adapter. On Windows, install Npcap (WinPcap-compatible "
+                    "mode) and restart the GUI to enable live attacks via wlanapi + Npcap. "
+                    "Offline features (pcap analysis, hashcat cracking) always work."
+                    if IS_LINUX else
+                    "NOTE: Windows live attacks require Npcap (install in WinPcap API-compatible "
+                    "mode) and a WiFi adapter visible to both Native Wifi and Npcap. Restart the "
+                    "GUI after installing Npcap to pick an adapter. Offline features always work."
                 )
+                warn = ctk.CTkLabel(parent, text=msg, text_color="#f0b429",
+                                    wraplength=1050, justify="left")
                 warn.pack(anchor="w", padx=10, pady=(12, 4))
         else:  # pragma: no cover
             tk.Label(parent, text="Tools").pack()
@@ -461,8 +493,7 @@ class PilotGui:
                  "warn": "#f0b429", "error": "#f85149"}.get(level, "#9aa0a6")
         try:
             self.status_lbl.configure(text=text, text_color=color)
-            self.footer.configure(text=f"v{wp.__version__} · "
-                                  f"{'Linux (live attacks)' if LIVE_SUPPORTED else 'Windows (offline mode)'}"
+            self.footer.configure(text=f"v{wp.__version__} · {_platform_label()}"
                                   f" · phase={getattr(self, '_phase', 'idle')}")
         except Exception:
             pass
@@ -571,7 +602,14 @@ class PilotGui:
 
     def _on_scan(self) -> None:
         if not LIVE_SUPPORTED and not self.demo_mode:
-            self._set_status("live scanning requires Linux (use Demo mode to preview)", "warn")
+            msg = ("live scanning requires root/Linux or Windows + Npcap (use Demo mode to preview)"
+                   if IS_WINDOWS else
+                   "live scanning requires root and a monitor-mode adapter (use Demo mode to preview)")
+            self._set_status(msg, "warn")
+            return
+        if IS_WINDOWS and LIVE_SUPPORTED and WIN_SELECTED_ADAPTER is not None:
+            self._set_status("scanning (Windows Native Wifi + Npcap)…", "info")
+            threading.Thread(target=self._win_scan_worker, daemon=True).start()
             return
         self._set_status("scanning…", "info")
         preset = self.preset_menu.get() if _HAVE_CTK else "blitz"
@@ -585,9 +623,55 @@ class PilotGui:
         except Exception as e:
             self._after(0, self._set_status, f"scan failed: {e}", "error")
 
+    def _win_scan_worker(self) -> None:
+        try:
+            from windows.attacks.native import WinScanner
+            scanner = WinScanner(WIN_SELECTED_ADAPTER, duration=8.0,
+                                 on_event=lambda et, data: self._after(0, self._set_status,
+                                                                       f"win: {et} {len(data) if isinstance(data, list) else ''}",
+                                                                       "info"))
+            aps = scanner.scan()
+            self._after(0, self._set_status, f"scan complete: {len(aps)} APs", "success")
+            # Merge discovered APs into the GUI network tree if a tree-view exists.
+            self._after(0, self._populate_win_aps, aps)
+        except Exception as e:
+            self._after(0, self._set_status, f"scan failed: {e}", "error")
+
+    def _populate_win_aps(self, aps: list) -> None:
+        """Best-effort population of the networks tree/list with Windows scan results."""
+        try:
+            # The GUI builds net_tree in _build(); locate it by name if present.
+            tree = getattr(self, "net_tree", None)
+            if tree is None:
+                return
+            # Clear existing children
+            for item in tree.get_children() if hasattr(tree, "get_children") else []:
+                tree.delete(item)
+            for ap in aps:
+                vals = (getattr(ap, "ssid", "") or "(hidden)",
+                        getattr(ap, "bssid", ""),
+                        str(getattr(ap, "channel", "")),
+                        f"{getattr(ap, 'rssi', 0)} dBm",
+                        getattr(ap, "encryption", "OPEN"))
+                try:
+                    tree.insert("", "end", values=vals)
+                except Exception:
+                    pass
+        except Exception:
+            pass
+
     def _on_start(self) -> None:
         if not LIVE_SUPPORTED and not self.demo_mode:
-            self._set_status("live campaigns require Linux (enable Demo mode to preview)", "warn")
+            msg = ("live campaigns require root/Linux or Windows + Npcap (enable Demo mode to preview)"
+                   if IS_WINDOWS else
+                   "live campaigns require root and a monitor-mode adapter (enable Demo mode to preview)")
+            self._set_status(msg, "warn")
+            return
+        if IS_WINDOWS and LIVE_SUPPORTED and WIN_SELECTED_ADAPTER is not None:
+            self._set_status("starting Windows-native deauth + handshake/PMKID capture…", "info")
+            self.start_btn.configure(state="disabled")
+            self.stop_btn.configure(state="normal")
+            threading.Thread(target=self._win_attack_worker, daemon=True).start()
             return
         self._set_status("starting campaign…", "info")
         self.start_btn.configure(state="disabled")
@@ -618,7 +702,51 @@ class PilotGui:
             self._after(0, self.start_btn.configure, {"state": "normal"})
             self._after(0, self.stop_btn.configure, {"state": "disabled"})
 
+    # Windows-native attack worker (deauth + handshake/PMKID capture)
+    _win_handshake: Any = None
+
+    def _win_attack_worker(self) -> None:
+        try:
+            from windows.attacks.native import WinScanner, WinHandshake
+            # First scan to pick the strongest AP if the user hasn't selected one.
+            scanner = WinScanner(WIN_SELECTED_ADAPTER, duration=5.0)
+            aps = scanner.scan()
+            if not aps:
+                self._after(0, self._set_status, "no APs seen — try again", "warn")
+                return
+            # Pick strongest AP by RSSI
+            target = max(aps, key=lambda a: getattr(a, "rssi", -999))
+            self._after(0, self._set_status,
+                         f"targeting {target.ssid or '(hidden)'} ({target.bssid} ch {target.channel}) — sending deauths…",
+                         "info")
+            cap = WinHandshake(WIN_SELECTED_ADAPTER, bssid=target.bssid, channel=target.channel,
+                               on_event=lambda et, d: self._after(0, self._set_status, f"win: {et}", "info"))
+            self._win_handshake = cap
+            result = cap.start(duration=60.0)
+            self._after(0, self._set_status,
+                         f"capture done: {len(result['frames'])} EAPOL frames"
+                         f"{' + PMKID' if result['pmkid'] else ''} (complete={result['complete']})",
+                         "success" if result["complete"] or result["pmkid"] else "warn")
+        except Exception as e:
+            self._after(0, self._set_status, f"Windows attack failed: {e}", "error")
+        finally:
+            self._after(0, self.start_btn.configure, {"state": "normal"})
+            self._after(0, self.stop_btn.configure, {"state": "disabled"})
+
     def _on_stop(self) -> None:
+        try:
+            if IS_WINDOWS and self._win_handshake is not None:
+                try:
+                    self._win_handshake.stop()
+                except Exception:
+                    pass
+                self._set_status("stop requested (Windows)", "warn")
+                return
+            if self.run is not None:
+                self.run.stop()
+            self._set_status("stop requested", "warn")
+        except Exception as e:
+            self._set_status(f"stop failed: {e}", "error")
         try:
             if self.run is not None:
                 self.run.stop()
@@ -716,9 +844,13 @@ class PilotGui:
             self._set_status(f"could not open docs: {e}", "warn")
 
     def _on_about(self) -> None:
+        adapter_line = ""
+        if IS_WINDOWS and WIN_SELECTED_ADAPTER is not None:
+            adapter_line = f"WiFi adapter: {WIN_SELECTED_ADAPTER.name}\n"
         info = (f"wifipilot v{wp.__version__}\n\n"
                 f"Platform: {sys.platform}\n"
-                f"Live attacks: {'supported' if LIVE_SUPPORTED else 'offline mode (Linux only)'}\n"
+                f"Live attacks: {_platform_label()}\n"
+                f"{adapter_line}"
                 f"Demo mode: {'on' if self.demo_mode else 'off'}\n"
                 f"Engine: wifipilot.api\n"
                 f"GUI toolkit: {'CustomTkinter' if _HAVE_CTK else 'tkinter (fallback)'}")

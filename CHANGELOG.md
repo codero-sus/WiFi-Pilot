@@ -4,6 +4,39 @@ Notable changes to `wifipilot`, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions are the branch's own
 milestones rather than published releases.
 
+## v0.4.0 — Nuitka binaries + Windows native attacks
+
+* **Always Nuitka.** All one-file binaries (Linux CLI, Linux GUI, Windows GUI)
+  are now compiled with `python -m nuitka --onefile --standalone` instead of
+  PyInstaller. Linux deps added in CI: `gcc patchelf ccache libfuse2 upx-ucl`.
+  The Windows GUI is built with MSVC on `windows-2022` with
+  `--windows-console-mode=disable --enable-plugin=tk-inter`.
+* **Windows live attacks.** New top-level `windows/` package with ctypes
+  bindings to wlanapi.dll (Native Wifi scan + BSS list), Npcap/wpcap.dll
+  (raw 802.11 monitor-mode capture + radiotap-wrapped injection,
+  `DLT_IEEE802_11_RADIO`), and bthprops.cpl (Bluetooth radio enumeration +
+  Bleak bridge for BLE). `windows.attacks.native` provides `WinScanner`
+  (merged Native-Wifi-BSS-list + passive Npcap beacon capture), `WinDeauth`
+  (deauth/disassoc injection via Npcap, reusing `wifipilot.native.ieee80211`
+  frame builders), and `WinHandshake` (passive 4-way-handshake + PMKID
+  capture with automatic channel targeting and deauth kicking).
+* **Adapter picker.** On Windows, the GUI now shows a first-run dialog
+  (`windows/gui/adapter_dialog.py`) that lists every WiFi adapter visible to
+  both wlanapi and Npcap. The user must select one before live attacks are
+  enabled; without a selection the GUI falls back to offline mode. A Rescan
+  button refreshes the list.
+* `wifipilot.deps.registry.capabilities()` now reports `windows_native: true`
+  when Npcap is present on Windows; deauth/monitor/wps/wash/pmkid flags are
+  gated on it. The Linux code path is unchanged.
+* Windows GUI strings ("offline mode", "requires Linux") are replaced with
+  platform-aware messages; the Dashboard/About footer shows "Windows (live
+  attacks — Npcap)" when live, "Windows (offline mode)" otherwise. Scan and
+  Start buttons dispatch to Windows-native workers that drive `WinScanner` /
+  `WinDeauth` / `WinHandshake` directly.
+* `pyproject.toml` setuptools `find` now includes the `windows*` package
+  tree so the Windows GUI binary (which uses `--include-package=windows`)
+  picks it up at Nuitka compile time.
+
 ## v0.3.3 — CI fix + agent skill file
 
 * `tests/test_platform.py::test_no_macos_specific_code_paths_remain` updated

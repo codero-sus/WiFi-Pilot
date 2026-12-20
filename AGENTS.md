@@ -45,13 +45,17 @@ wifipilot/
   pcapy/             # (legacy) pcap parser; new code uses native/
   deps.py            # external-tool registry (relaxed in v0.3.1 to allow native fallbacks)
   web/               # FastAPI app + static single-page UI
-  gui/               # CustomTkinter desktop GUI
+  gui/               # CustomTkinter desktop GUI (Linux + Windows)
   gui_android/       # Kivy mobile GUI source
   data/              # OUI DB, default wordlists, vendor defaults
+windows/             # Windows-native code (import only on sys.platform=="win32")
+  lib/               # ctypes bindings: wlanapi, Npcap/wpcap, bthprops
+  attacks/           # WinScanner, WinDeauth, WinHandshake (drives wifipilot.native frames)
+  gui/               # adapter_dialog.py: first-run WiFi/BT adapter picker
 docs/                # OPTIMIZATIONS.md (480-entry catalogue), etc.
 tests/               # pytest; use pytest-xdist for full runs
 scripts/             # bench_campaign.py, bench.py (micro-bench)
-.github/workflows/   # ci.yml, release.yml, release-gui.yml
+.github/workflows/   # ci.yml, release.yml, release-gui.yml (all Nuitka, not PyInstaller)
 buildozer/           # buildozer.spec for Android APK
 pyproject.toml       # version, deps, entry points
 ```
@@ -137,10 +141,12 @@ preset/switch values on the main thread *before* dispatching a worker.
 - **Python ≥ 3.9 support is required** for the wheel; `from __future__
   import annotations` is required at the top of any module that uses PEP
   604 (`X | Y`) or PEP 585 lower-case generics.
-- **PyInstaller bundles must NOT import tkinter at module import time.**
+- **Nuitka bundles must NOT import tkinter at module import time.**
   The lazy import in `wifipilot/gui/app.py._import_tk()` exists for this
   reason — `import wifipilot.gui` must work on a headless server without
-  python3-tk installed.
+  python3-tk installed. Binaries are built with Nuitka (`--onefile
+  --standalone`), not PyInstaller; add `--include-package=` flags in
+  `.github/workflows/release*.yml` if a new package isn't being picked up.
 
 ## Quick reference for the public API
 
@@ -174,8 +180,9 @@ wp.export("capture.pcap", "out.22000", fmt="22000")
 - **GUI tests crash on headless CI**: Tk needs `xvfb-run`; `--help` /
   `--version` exit without opening a window and are safe to run without
   xvfb.
-- **PyInstaller binary can't find a module**: add a `--hidden-import` in
-  the workflow file (CLI binary is built in `release.yml`; GUI binary in
+- **Nuitka binary can't find a module**: add a `--include-package=` (or
+  `--include-module=`) flag in the workflow file (CLI binary is built in
+  `release.yml`; GUI binary in
   `release-gui.yml`). Lazy imports in `wifipilot.native.*` are
   intentional and already collected by `--collect-all wifipilot`.
 - **Don't run `sudo wifipilot ...` in tests**: the demo mode works
