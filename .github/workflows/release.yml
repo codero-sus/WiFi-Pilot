@@ -193,7 +193,7 @@ jobs:
             echo "### Assets"
             echo
             echo "- \`wifipilot-${VERSION}-py3-none-any.whl\` — install with \`pip install\` (Python ≥ 3.9, Linux)"
-            echo "- \`wifipilot\` — standalone Linux x86_64 executable (PyInstaller one-file, no Python install needed)"
+            echo "- \`wifipilot\` — standalone Linux x86_64 CLI executable (Nuitka one-file, no Python install needed)"
             echo "- \`SHA256SUMS.txt\` — SHA-256 checksum for the binary"
             echo
             echo "### Verify"

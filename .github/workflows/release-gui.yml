@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   # ------------------------------------------------------------------ #
-  # Linux x86_64 GUI (CustomTkinter one-file PyInstaller binary)
+  # Linux x86_64 GUI (CustomTkinter one-file Nuitka binary)
   # ------------------------------------------------------------------ #
   build-linux-gui:
     name: Linux GUI (x86_64)
